@@ -40,23 +40,17 @@ bandit -r app/
 
 ## Skills para Contexto Detalhado
 
-As skills ficam em `.claude/skills/<nome>/SKILL.md` (formato de diretório) e por isso são descobertas
-automaticamente pelo Claude Code — carregadas por relevância ou invocadas via `/nome-da-skill`. Esta lista é um
-índice de referência rápida para humanos; ao criar, remover ou renomear uma skill, atualizar aqui **e** em
-`.claude/skills/skills_doc.md` no mesmo PR. Para o uso e o cenário/gatilho detalhado de cada skill, ver
-[`.claude/skills/skills_doc.md`](.claude/skills/skills_doc.md).
-
-Consulte para entender o projeto em profundidade:
+As skills ficam em `.claude/skills/<nome>/SKILL.md` e são descobertas automaticamente pelo Claude Code (por relevância ou via `/nome-da-skill`). Esta lista é um índice rápido; ao criar, remover ou renomear uma skill, atualizar aqui **e** em [`.claude/skills/skills_doc.md`](.claude/skills/skills_doc.md) (uso e gatilho detalhados) no mesmo PR.
 
 - **projeto-filmes-aws** — Arquitetura do pipeline, camadas de dados, tabelas, variáveis de ambiente, convenções
 - **estrutura-projeto** — Árvore de diretórios, workflows CI/CD, estrutura Terraform, organização de testes
-- **revisao-pos-mudanca-codigo** — Checklist obrigatório pós-mudança: testes, arquivos `.md`, docstrings, type hints, permissão IAM quando a mudança chama serviço AWS novo, e ponte para as skills de qualidade/teste/doc/IAM que guiam a mudança
-- **revisao-de-pr** — Checklist de revisão de um PR completo antes do merge (diff de outra sessão/pessoa), por camada do diff, sinalizando o que o CI não bloqueia (mypy/bandit/safety) e não verifica (sincronia de docs)
-- **revisao-pendencias-sonarqube** — Consulta (somente leitura, via API pública do SonarCloud) das pendências da aba Overall Code: Security, Reliability, Maintainability, Accepted Issues, Coverage, Duplications e Security Hotspots, mais o Quality Gate, com ponte para as skills que corrigem cada tipo de achado
-- **especialista-doc-oficial-aws** — Gate de consulta à fonte oficial da AWS e do Terraform (docs de serviço, registry dos providers `aws`/`archive`, Terraform core, IAM Service Authorization Reference) antes de decisões de infraestrutura/serviço/permissão
-- **especialista-doc-oficial-codigo** — Gate de consulta à documentação oficial de Python/SQL/bibliotecas de dados (pandas, PySpark, awswrangler, boto3) e do framework de testes (pytest, unittest.mock) antes de decisões de implementação em `app/` e `test/`
-- **especialista-documentacao** — Templates de docs por módulo/teste/skill, convenção de onde cada coisa mora, e quando criar/atualizar/juntar uma skill
-- **especialista-api-tmdb** — Gate de consulta à documentação oficial da API do TMDB antes de decisões de implementação (endpoint novo, parâmetro alterado, paginação, rate limit)
+- **revisao-pos-mudanca-codigo** — Checklist obrigatório pós-mudança (testes, `.md`, docstrings, type hints, permissão IAM de serviço AWS novo)
+- **revisao-de-pr** — Checklist de revisão de um PR completo antes do merge, por camada do diff
+- **revisao-pendencias-sonarqube** — Consulta (somente leitura) das pendências e do Quality Gate no SonarCloud
+- **especialista-doc-oficial-aws** — Gate de consulta à fonte oficial da AWS e do Terraform antes de decisões de infraestrutura/serviço/permissão
+- **especialista-doc-oficial-codigo** — Gate de consulta à documentação oficial de Python/SQL/bibliotecas de dados e de testes antes de decisões de implementação em `app/` e `test/`
+- **especialista-documentacao** — Templates de docs por módulo/teste/skill, onde cada coisa mora, e quando criar/atualizar/juntar uma skill
+- **especialista-api-tmdb** — Gate de consulta à documentação oficial da API do TMDB antes de decisões de implementação
 - **especialista-arquitetura-aws** — Qual serviço AWS escolher para uma necessidade nova (custo x benefício x eficiência)
 - **especialista-finops-aws** — Custo x benefício dos recursos AWS já escolhidos (lifecycle S3, DPU Glue, bundle Lightsail, retenção de log)
 - **especialista-infraestrutura-terraform** — Argumentos exatos de recurso Terraform, `depends_on`, convenções de nomeação por serviço AWS
