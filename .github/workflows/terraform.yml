@@ -385,6 +385,27 @@ jobs:
 
           echo "✅ Bootstrap das IAM policies concluído com sucesso! (${#EXPECTED_POLICIES[@]}/${#EXPECTED_POLICIES[@]} policies verificadas)"
 
+      # A role do CI (aws_iam_role.github_actions) e suas policies/attachments
+      # vivem no mesmo state que o destroy. Apagá-las no meio do destroy tira as
+      # permissões da sessão que está rodando: o Terraform remove os attachments
+      # antes da role, e o delete da role falha com AccessDenied
+      # (iam:ListInstanceProfilesForRole), deixando o run vermelho e impedindo a
+      # PR automática develop → main. Por isso elas saem do state (sem tocar na
+      # AWS) e o destroy apaga só o resto. Role e policies IAM não geram custo —
+      # apagar à mão, por último, se quiser a conta limpa. A lista só inclui o
+      # que existe no state (cicd_lightsail só existe em prod).
+      - name: Terraform State Remove (role e policies do CI)
+        if: steps.read-destroy-config.outputs.destroy == 'true'
+        run: |
+          cd infra
+          mapfile -t CICD_ADDRESSES < <(terraform state list | grep -E '^aws_iam_role\.github_actions$|^aws_iam_(policy|role_policy_attachment)\.(cicd_(backend|s3|compute|observability|lightsail|ssm|cognito|kms)|iam_cicd)(\[[0-9]+\])?$' || true)
+          if [ "${#CICD_ADDRESSES[@]}" -eq 0 ]; then
+            echo "ℹ️ Role/policies do CI já fora do state — nada a remover"
+          else
+            terraform state rm "${CICD_ADDRESSES[@]}"
+            echo "✅ ${#CICD_ADDRESSES[@]} recursos IAM do CI removidos do state (continuam na AWS)"
+          fi
+
       - name: Terraform Destroy
         if: steps.read-destroy-config.outputs.destroy == 'true'
         id: terraform-destroy
