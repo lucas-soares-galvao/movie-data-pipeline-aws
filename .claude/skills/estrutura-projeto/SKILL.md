@@ -102,7 +102,7 @@ proj-eng-dados-filmes-aws/
 │   │   └── prod/terraform.tfvars  # Variáveis do ambiente prod (account_id, secret ARN)
 │   ├── config/
 │   │   ├── destroy_config.json    # Flag de destroy por ambiente: {"dev": false, "prod": false}
-│   │   ├── project.json           # Fonte única de nomes/identidade do projeto (prefixo, role/policy CI/CD, wheel, app Lightsail) — lido pelo Terraform (jsondecode) e pelos workflows (jq)
+│   │   ├── project.json           # Fonte única de nomes/identidade do projeto (prefixo, nome da role de CI/CD, wheel, app Lightsail) — lido pelo Terraform (jsondecode) e pelos workflows (jq)
 │   │   └── export_env_local.sh    # Exporta variáveis de ambiente locais (usado pelo FilmBot)
 │   ├── docs/
 │   │   ├── overview.md            # Visão geral, ambientes, CI/CD, como aplicar
@@ -119,7 +119,6 @@ proj-eng-dados-filmes-aws/
 │   ├── s3.tf                       # Buckets SOR, SOT, SPEC, DQ, AUX, TEMP
 │   ├── iam_roles.tf                # Roles para Lambda e Glue
 │   ├── iam_policies.tf             # Policies com privilégio mínimo
-│   ├── iam_cicd.tf                 # policies least-privilege da role GitHub Actions (7 em prod, 6 em dev) + sync
 │   ├── lambda_api.tf               # Função Lambda + package zip
 │   ├── glue_etl.tf                 # Glue Job ETL + upload de scripts no S3
 │   ├── glue_details.tf             # Glue Job Details + upload de scripts no S3
@@ -271,7 +270,7 @@ Chamado por `_pipeline.yml` apenas em branches `feature/*`. Roda em `ubuntu-late
 **Secrets:** `aws-assume-role-arn`, `aws-statefile-s3-bucket`, `aws-lock-dynamodb-table`
 
 **Etapas:**
-1. Checkout + leitura de `infra/config/project.json` (nome do wheel compartilhado, prefixo/nome da role e policies de CI/CD, key do state file) via `jq`
+1. Checkout + leitura de `infra/config/project.json` (nome do wheel compartilhado, key do state file) via `jq`
 2. Setup Terraform 1.8.3
 3. Autenticação AWS via **OIDC** (sem Access Keys fixas)
 4. Build dos pacotes Lambda (`infra/scripts/build_lambda_package.py`) e wheels do Glue (ETL, Agg, Details, Shared) — falha se algum artefato sair vazio
@@ -282,9 +281,8 @@ Chamado por `_pipeline.yml` apenas em branches `feature/*`. Roda em `ubuntu-late
 10. **terraform fmt -check** (informativo)
 11. **Checkov** — security/compliance scan (informativo)
 12. Injeta o e-mail de notificação (`notification-email`) no `.tfvars`
-13. **Bootstrap das IAM policies do CI/CD** (se não for destroy) — `terraform apply -target` nas policies/attachments (7 em prod, 6 em dev — `cicd_lightsail` só existe em prod), depois faz polling em `aws iam list-attached-role-policies` (a cada 5s, timeout 60s) até confirmar que todas estão attachadas
-14. Se `destroy_config[env] == true` → `terraform state rm` da role e das policies/attachments do CI/CD (para o destroy não apagar a role que o executa) e depois `terraform destroy`
-15. Se não → `terraform plan -out=<env>.plan` → Infracost (setup, breakdown no Job Summary, comentário no PR se o evento for `pull_request`) → `terraform apply <env>.plan`
+13. Se `destroy_config[env] == true` → `terraform destroy` (a role do CI é criada à mão no Console, fora do state, então não é apagada)
+14. Se não → `terraform plan -out=<env>.plan` → Infracost (setup, breakdown no Job Summary, comentário no PR se o evento for `pull_request`) → `terraform apply <env>.plan`
 
 **Isolamento entre ambientes:** buckets S3 de state separados por ambiente (sem workspaces Terraform).
 
@@ -405,7 +403,6 @@ locals.envs.s3_bucket_sor      = "lsg-sa-east-1-bucket-sor-dev" / "...-prod"
 | `s3.tf` | 6 buckets: SOR, SOT, SPEC, DQ, AUX (código), TEMP (Athena) |
 | `iam_roles.tf` | Role para Lambda, Role para Glue |
 | `iam_policies.tf` | Policies de mínimo privilégio por serviço |
-| `iam_cicd.tf` | Policies least-privilege da role GitHub Actions — 7 em prod, 6 em dev (`cicd_lightsail` só existe em prod) — (nome/prefixo lidos de `infra/config/project.json`, default `lsg-github-actions-{env}`) + `terraform_data` de sincronização |
 | `lambda_api.tf` | Lambda function + zip do pacote Python |
 | `glue_etl.tf` | Glue Job ETL + upload de scripts/dependências no S3 AUX |
 | `glue_details.tf` | Glue Job Details + upload de scripts no S3 AUX |

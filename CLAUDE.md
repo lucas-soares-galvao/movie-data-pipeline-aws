@@ -60,7 +60,7 @@ Consulte para entender o projeto em profundidade:
 - **especialista-arquitetura-aws** — Qual serviço AWS escolher para uma necessidade nova (custo x benefício x eficiência)
 - **especialista-finops-aws** — Custo x benefício dos recursos AWS já escolhidos (lifecycle S3, DPU Glue, bundle Lightsail, retenção de log)
 - **especialista-infraestrutura-terraform** — Argumentos exatos de recurso Terraform, `depends_on`, convenções de nomeação por serviço AWS
-- **especialista-privilegio-minimo** — Privilégio mínimo das policies IAM, bootstrap de policies do CI/CD
+- **especialista-privilegio-minimo** — Privilégio mínimo das policies IAM (a role de CI/CD é manual, fora do Terraform)
 - **especialista-seguranca-segredos** — Prevenção de vazamento de segredos/credenciais no repositório, CI/CD e ambiente local
 - **especialista-observabilidade-qualidade-dados** — Alarmes CloudWatch, tópicos SNS, logs, e regras DQDL de Data Quality
 - **especialista-workflows-github** — Mecânica YAML dos workflows GitHub Actions (triggers, `workflow_call`, secrets, supply-chain)

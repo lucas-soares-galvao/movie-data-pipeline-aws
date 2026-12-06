@@ -1,7 +1,6 @@
 {
   "project_prefix": "tmdb",
   "cicd_role_name": "lsg-github-actions",
-  "cicd_policy_prefix": "cicd-terraform",
   "shared_wheel_name": "tmdb_shared",
   "glue_wheel_modules": ["glue_etl", "glue_agg", "glue_details"],
   "statefile_key": "proj-eng-dados-filmes-aws",

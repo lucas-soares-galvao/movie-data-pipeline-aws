@@ -29,7 +29,7 @@ Cada recurso recebe o sufixo `-dev` ou `-prod` automaticamente via `locals.tf`, 
 | `lightsail_scheduler.yml` | Liga/desliga (destroy/create real) a instância Lightsail de prod via `terraform apply`/`destroy -target` — cron automático + `workflow_dispatch` manual (FilmBot não existe em dev) |
 | `backfill.yml` | Manual (`workflow_dispatch`): backfill pontual para 5 grupos de tabelas (discover, referencias, detalhes_e_providers, data_quality, traducao). O ambiente (dev/prod) é resolvido automaticamente pelo branch selecionado ao disparar o workflow (`main` → prod, `develop` → dev) |
 
-Autenticação com AWS via **OIDC** (sem chaves de acesso hardcodadas) — o GitHub Actions assume a role `lsg-github-actions-{env}` (nome configurável em `infra/config/project.json`) com políticas de privilégio mínimo gerenciadas pelo Terraform (`iam_cicd.tf`).
+Autenticação com AWS via **OIDC** (sem chaves de acesso hardcodadas) — o GitHub Actions assume a role `lsg-github-actions-{env}` (nome configurável em `infra/config/project.json`) criada manualmente no Console com `AdministratorAccess` (fora do Terraform — ver `infra/docs/iam.md`).
 
 ## Como aplicar
 

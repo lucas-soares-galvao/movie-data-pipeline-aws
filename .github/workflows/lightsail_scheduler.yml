@@ -139,8 +139,6 @@ jobs:
           terraform destroy -var-file="./envs/${{ steps.resolve.outputs.environment }}/terraform.tfvars" \
             -var="filmbot_secret_arn=${{ steps.secrets.outputs.filmbot-secret-arn }}" \
             -var="github_workflow_dispatch_token=${{ steps.secrets.outputs.gh-workflow-dispatch-token }}" \
-            -var="cicd_statefile_s3_bucket=${{ steps.secrets.outputs.statefile-bucket }}" \
-            -var="cicd_lock_dynamodb_table=${{ steps.secrets.outputs.lock-table }}" \
             "${TARGETS[@]}" \
             -auto-approve
           echo "✅ Instância destruída (${{ steps.resolve.outputs.environment }})"
@@ -158,8 +156,6 @@ jobs:
           terraform apply -var-file="./envs/${{ steps.resolve.outputs.environment }}/terraform.tfvars" \
             -var="filmbot_secret_arn=${{ steps.secrets.outputs.filmbot-secret-arn }}" \
             -var="github_workflow_dispatch_token=${{ steps.secrets.outputs.gh-workflow-dispatch-token }}" \
-            -var="cicd_statefile_s3_bucket=${{ steps.secrets.outputs.statefile-bucket }}" \
-            -var="cicd_lock_dynamodb_table=${{ steps.secrets.outputs.lock-table }}" \
             "${TARGETS[@]}" \
             -auto-approve
           echo "✅ Instância recriada (${{ steps.resolve.outputs.environment }})"
