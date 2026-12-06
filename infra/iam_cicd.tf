@@ -107,6 +107,7 @@ resource "aws_iam_policy" "cicd_s3" {
           "s3:CreateBucket",
           "s3:DeleteBucket",
           "s3:ListBucket",
+          "s3:ListBucketVersions",
           "s3:GetBucketPolicy",
           "s3:PutBucketPolicy",
           "s3:DeleteBucketPolicy",
@@ -147,6 +148,7 @@ resource "aws_iam_policy" "cicd_s3" {
           "s3:PutObject",
           "s3:PutObjectTagging",
           "s3:DeleteObject",
+          "s3:DeleteObjectVersion",
         ]
         Resource = [
           "arn:aws:s3:::${var.s3_bucket_aux}-*/*",
@@ -433,6 +435,7 @@ resource "aws_iam_policy" "cicd_compute" {
           "arn:aws:glue:sa-east-1:${data.aws_caller_identity.current.account_id}:catalog",
           "arn:aws:glue:sa-east-1:${data.aws_caller_identity.current.account_id}:database/db_${local.tmdb_prefix}_*",
           "arn:aws:glue:sa-east-1:${data.aws_caller_identity.current.account_id}:table/db_${local.tmdb_prefix}_*/*",
+          "arn:aws:glue:sa-east-1:${data.aws_caller_identity.current.account_id}:userDefinedFunction/db_${local.tmdb_prefix}_*/*",
         ]
       },
     ]
@@ -747,6 +750,7 @@ resource "aws_iam_policy" "cicd_lightsail" {
           "s3:CreateBucket",
           "s3:DeleteBucket",
           "s3:ListBucket",
+          "s3:ListBucketVersions",
           "s3:GetBucketPolicy",
           "s3:PutBucketPolicy",
           "s3:DeleteBucketPolicy",
@@ -782,6 +786,7 @@ resource "aws_iam_policy" "cicd_lightsail" {
           "s3:GetObject",
           "s3:PutObject",
           "s3:DeleteObject",
+          "s3:DeleteObjectVersion",
         ]
         Resource = "arn:aws:s3:::${var.s3_bucket_caddy_certs}-*/*"
       },
@@ -960,6 +965,14 @@ resource "aws_iam_policy" "cicd_kms" {
           "kms:DeleteAlias",
         ]
         Resource = "arn:aws:kms:sa-east-1:${data.aws_caller_identity.current.account_id}:key/*"
+      },
+      {
+        # UpdateAlias/DeleteAlias exigem permissão no ARN do alias além do da chave
+        # (o statement acima cobre só key/*) — sem isto o destroy falha com AccessDenied.
+        Sid      = "KMSAliasManagement"
+        Effect   = "Allow"
+        Action   = ["kms:UpdateAlias", "kms:DeleteAlias"]
+        Resource = "arn:aws:kms:sa-east-1:${data.aws_caller_identity.current.account_id}:alias/${local.tmdb_prefix}-*"
       },
     ]
   })
