@@ -214,8 +214,8 @@ Lightsail, IAM, EventBridge, SNS, SQS, CloudWatch, SSM).
 - Ao conceder uma permissão nova a um job Glue/Lambda/Lightsail/CI-CD.
 - Ao decidir entre `Resource` escopado ou `"*"`.
 - Ao revisar uma trust policy (quem pode assumir uma role).
-- Ao adicionar/alterar/remover um serviço AWS no projeto, ou avaliar se uma mudança de IAM precisa do bootstrap
-  `-target` da role de CI/CD.
+- Ao adicionar/alterar/remover um serviço AWS no projeto, ou ao avaliar a role de CI/CD (criada à mão no Console,
+  fora do Terraform).
 
 ---
 

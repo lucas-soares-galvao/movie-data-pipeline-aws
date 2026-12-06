@@ -75,8 +75,6 @@ jobs:
         run: |
           CONFIG=infra/config/project.json
           echo "shared_wheel_name=$(jq -r '.shared_wheel_name' $CONFIG)" >> $GITHUB_OUTPUT
-          echo "cicd_role_name=$(jq -r '.cicd_role_name' $CONFIG)" >> $GITHUB_OUTPUT
-          echo "cicd_policy_prefix=$(jq -r '.cicd_policy_prefix' $CONFIG)" >> $GITHUB_OUTPUT
           echo "statefile_key=$(jq -r '.statefile_key' $CONFIG)" >> $GITHUB_OUTPUT
 
       - name: Setup Terraform
@@ -187,42 +185,6 @@ jobs:
             -backend-config="dynamodb_table=${{ secrets.aws-lock-dynamodb-table }}"
           echo "✅ Terraform init concluído com sucesso"
 
-      # A role lsg-github-actions-{env} existe há mais tempo do que o resource
-      # aws_iam_role.github_actions no código (ver infra/docs/iam.md) — o state
-      # de cada ambiente precisa adotá-la uma vez via import antes de qualquer
-      # plan/apply, senão o Terraform tenta CreateRole nela e falha (a própria
-      # role não tem permissão para se auto-criar). Idempotente — se o import
-      # já foi feito, é um no-op.
-      #
-      # O check usa "terraform state show <addr>" (não "state list | grep"):
-      # com "state list | grep -qx", se o grep encontra a linha e fecha o pipe
-      # antes do terraform terminar de imprimir o restante do state (dezenas
-      # de resources), o terraform recebe EPIPE e sai com erro — com pipefail
-      # (definido em defaults.run.shell acima), isso derruba o "if" inteiro
-      # mesmo o grep tendo funcionado, caindo no "else" e tentando importar um
-      # resource que já está no state ("Error: Resource already managed").
-      # "state show" consulta um único resource diretamente, sem pipe.
-      # Pulado no destroy: o step "Terraform State Remove" tira a role do state
-      # de propósito, então a cada run de destroy ela voltaria a ser importada
-      # (e o import lê as inline policies da role, que após um destroy parcial
-      # já pode ter perdido iam:GetRolePolicy — AccessDenied). No destroy a
-      # role não é gerenciada, então não há o que adotar.
-      - name: Import existing CI/CD role (one-time state adoption)
-        if: steps.read-destroy-config.outputs.destroy != 'true'
-        run: |
-          cd infra
-          if terraform state show aws_iam_role.github_actions > /dev/null 2>&1; then
-            echo "✅ aws_iam_role.github_actions já está no state — nada a importar"
-          else
-            terraform import -var-file="./envs/${{ inputs.environment }}/terraform.tfvars" \
-              -var="filmbot_secret_arn=${{ secrets.aws-filmbot-secret-arn }}" \
-              -var="github_workflow_dispatch_token=${{ secrets.aws-github-workflow-dispatch-token }}" \
-              -var="cicd_statefile_s3_bucket=${{ secrets.aws-statefile-s3-bucket }}" \
-              -var="cicd_lock_dynamodb_table=${{ secrets.aws-lock-dynamodb-table }}" \
-              aws_iam_role.github_actions "${{ steps.project.outputs.cicd_role_name }}-${{ inputs.environment }}"
-            echo "✅ aws_iam_role.github_actions importada para o state"
-          fi
-
       - name: Terraform Validate
         run: |
           cd infra && terraform validate
@@ -274,144 +236,6 @@ jobs:
           sed -i 's/REPLACE_VIA_GITHUB_SECRET_NOTIFICATION_EMAIL/${{ secrets.notification-email }}/g' \
             infra/envs/${{ inputs.environment }}/terraform.tfvars
 
-      # Bootstrap: cria e anexa as IAM policies do CI/CD ANTES do plan/apply
-      # principal (9 em prod, 8 em dev — cicd_lightsail só existe em prod, ver
-      # infra/iam_cicd.tf), resolvendo o problema de bootstrap (a role precisa
-      # das policies para gerenciar os recursos, mas as policies são criadas
-      # pelo mesmo Terraform). Idempotente — se as policies já existem, é um no-op.
-      #
-      # Os 6 -target de lightsail_agent/filmbot_secrets_manager/lightsail_filmbot
-      # (LIGHTSAIL_MOVE_TARGETS, dentro do run: abaixo) não são bootstrap de
-      # CI/CD — foram adicionados porque esses resources ganharam
-      # `count = local.lightsail_prod_enabled ? 1 : 0` (antes sem count), e o
-      # Terraform passou a tratar isso como um move implícito de endereço (de
-      # "recurso.nome" pra "recurso.nome[0]") só em PROD, onde local.lightsail_prod_enabled
-      # é true e o state já tinha esses recursos no endereço antigo. Com -target,
-      # o Terraform exige que TODA instância com move pendente esteja coberta,
-      # senão recusa o plano inteiro. São condicionados a environment == prod:
-      # em dev esses resources têm count=0 (FilmBot não existe em dev), então
-      # incluí-los como -target lá faria o bootstrap tentar DESTRUIR esses
-      # recursos ali mesmo — na mesma chamada que atualiza a policy iam_cicd,
-      # sem ordem garantida entre os dois. Uma vez que este apply rodar em prod
-      # e consolidar o move no state, esses 6 targets viram no-op ali também
-      # (mas não fazem mal continuar).
-      - name: Bootstrap CICD IAM Policies
-        if: steps.read-destroy-config.outputs.destroy != 'true'
-        run: |
-          cd infra
-          # Os 6 resources de lightsail_agent/filmbot_secrets_manager/lightsail_filmbot
-          # só têm o move de endereço pendente em prod (só lá local.lightsail_prod_enabled
-          # é true e o state já tinha esses recursos no endereço antigo). Incluí-los
-          # como -target em dev faria o bootstrap tentar DESTRUIR esses recursos ali
-          # mesmo (count=0 em dev), na mesma chamada que atualiza a policy iam_cicd —
-          # sem ordem garantida entre os dois, arriscando um AccessDenied por falta de
-          # propagação da permissão nova antes do destroy.
-          LIGHTSAIL_MOVE_TARGETS=""
-          if [ "${{ inputs.environment }}" = "prod" ]; then
-            LIGHTSAIL_MOVE_TARGETS="-target=aws_cloudwatch_log_group.lightsail_filmbot -target=aws_iam_access_key.lightsail_agent -target=aws_iam_policy.lightsail_agent_policy -target=aws_iam_user.lightsail_agent -target=aws_iam_user_policy.filmbot_secrets_manager -target=aws_iam_user_policy_attachment.lightsail_agent"
-          fi
-          terraform apply -var-file="./envs/${{ inputs.environment }}/terraform.tfvars" \
-            -var="filmbot_secret_arn=${{ secrets.aws-filmbot-secret-arn }}" \
-            -var="github_workflow_dispatch_token=${{ secrets.aws-github-workflow-dispatch-token }}" \
-            -var="cicd_statefile_s3_bucket=${{ secrets.aws-statefile-s3-bucket }}" \
-            -var="cicd_lock_dynamodb_table=${{ secrets.aws-lock-dynamodb-table }}" \
-            -target=aws_iam_policy.cicd_backend \
-            -target=aws_iam_role_policy_attachment.cicd_backend \
-            -target=aws_iam_policy.cicd_s3 \
-            -target=aws_iam_role_policy_attachment.cicd_s3 \
-            -target=aws_iam_policy.iam_cicd \
-            -target=aws_iam_role_policy_attachment.iam_cicd \
-            -target=aws_iam_policy.cicd_compute \
-            -target=aws_iam_role_policy_attachment.cicd_compute \
-            -target=aws_iam_policy.cicd_observability \
-            -target=aws_iam_role_policy_attachment.cicd_observability \
-            -target=aws_iam_policy.cicd_lightsail \
-            -target=aws_iam_role_policy_attachment.cicd_lightsail \
-            -target=aws_iam_policy.cicd_ssm \
-            -target=aws_iam_role_policy_attachment.cicd_ssm \
-            -target=aws_iam_policy.cicd_cognito \
-            -target=aws_iam_role_policy_attachment.cicd_cognito \
-            -target=aws_iam_policy.cicd_kms \
-            -target=aws_iam_role_policy_attachment.cicd_kms \
-            $LIGHTSAIL_MOVE_TARGETS \
-            -auto-approve
-          ROLE_NAME="${{ steps.project.outputs.cicd_role_name }}-${{ inputs.environment }}"
-          EXPECTED_POLICIES=(
-            "${{ steps.project.outputs.cicd_policy_prefix }}-backend-${{ inputs.environment }}"
-            "${{ steps.project.outputs.cicd_policy_prefix }}-s3-${{ inputs.environment }}"
-            "${{ steps.project.outputs.cicd_policy_prefix }}-iam-${{ inputs.environment }}"
-            "${{ steps.project.outputs.cicd_policy_prefix }}-compute-${{ inputs.environment }}"
-            "${{ steps.project.outputs.cicd_policy_prefix }}-observability-${{ inputs.environment }}"
-            "${{ steps.project.outputs.cicd_policy_prefix }}-ssm-${{ inputs.environment }}"
-            "${{ steps.project.outputs.cicd_policy_prefix }}-cognito-${{ inputs.environment }}"
-            "${{ steps.project.outputs.cicd_policy_prefix }}-kms-${{ inputs.environment }}"
-          )
-          # cicd_lightsail só é criada/anexada em prod (count condicionado a
-          # var.env em infra/iam_cicd.tf, já que dev não provisiona nenhum
-          # recurso Lightsail) — verificá-la em dev travaria o polling até o
-          # timeout de 60s.
-          if [ "${{ inputs.environment }}" = "prod" ]; then
-            EXPECTED_POLICIES+=("${{ steps.project.outputs.cicd_policy_prefix }}-lightsail-${{ inputs.environment }}")
-          fi
-
-          MAX_WAIT=60
-          POLL_INTERVAL=5
-          ELAPSED=0
-
-          echo "Verificando propagação das IAM policies (polling a cada ${POLL_INTERVAL}s, timeout ${MAX_WAIT}s)..."
-
-          while [ $ELAPSED -lt $MAX_WAIT ]; do
-            ATTACHED=$(aws iam list-attached-role-policies \
-              --role-name "$ROLE_NAME" \
-              --query "AttachedPolicies[].PolicyName" \
-              --output text)
-
-            MISSING=()
-            for POLICY in "${EXPECTED_POLICIES[@]}"; do
-              if ! echo "$ATTACHED" | grep -qw "$POLICY"; then
-                MISSING+=("$POLICY")
-              fi
-            done
-
-            if [ ${#MISSING[@]} -eq 0 ]; then
-              echo "✅ Todas as ${#EXPECTED_POLICIES[@]} policies verificadas após ${ELAPSED}s"
-              break
-            fi
-
-            echo "  ⏳ ${ELAPSED}s — aguardando ${#MISSING[@]} policy(ies): ${MISSING[*]}"
-            sleep $POLL_INTERVAL
-            ELAPSED=$((ELAPSED + POLL_INTERVAL))
-          done
-
-          if [ ${#MISSING[@]} -gt 0 ]; then
-            echo "❌ Bootstrap falhou — policies não propagadas após ${MAX_WAIT}s:"
-            printf '   - %s\n' "${MISSING[@]}"
-            exit 1
-          fi
-
-          echo "✅ Bootstrap das IAM policies concluído com sucesso! (${#EXPECTED_POLICIES[@]}/${#EXPECTED_POLICIES[@]} policies verificadas)"
-
-      # A role do CI (aws_iam_role.github_actions) e suas policies/attachments
-      # vivem no mesmo state que o destroy. Apagá-las no meio do destroy tira as
-      # permissões da sessão que está rodando: o Terraform remove os attachments
-      # antes da role, e o delete da role falha com AccessDenied
-      # (iam:ListInstanceProfilesForRole), deixando o run vermelho e impedindo a
-      # PR automática develop → main. Por isso elas saem do state (sem tocar na
-      # AWS) e o destroy apaga só o resto. Role e policies IAM não geram custo —
-      # apagar à mão, por último, se quiser a conta limpa. A lista só inclui o
-      # que existe no state (cicd_lightsail só existe em prod).
-      - name: Terraform State Remove (role e policies do CI)
-        if: steps.read-destroy-config.outputs.destroy == 'true'
-        run: |
-          cd infra
-          mapfile -t CICD_ADDRESSES < <(terraform state list | grep -E '^aws_iam_role\.github_actions$|^aws_iam_(policy|role_policy_attachment)\.(cicd_(backend|s3|compute|observability|lightsail|ssm|cognito|kms)|iam_cicd)(\[[0-9]+\])?$' || true)
-          if [ "${#CICD_ADDRESSES[@]}" -eq 0 ]; then
-            echo "ℹ️ Role/policies do CI já fora do state — nada a remover"
-          else
-            terraform state rm "${CICD_ADDRESSES[@]}"
-            echo "✅ ${#CICD_ADDRESSES[@]} recursos IAM do CI removidos do state (continuam na AWS)"
-          fi
-
       - name: Terraform Destroy
         if: steps.read-destroy-config.outputs.destroy == 'true'
         id: terraform-destroy
@@ -420,8 +244,6 @@ jobs:
           terraform destroy -var-file="./envs/${{ inputs.environment }}/terraform.tfvars" \
             -var="filmbot_secret_arn=${{ secrets.aws-filmbot-secret-arn }}" \
             -var="github_workflow_dispatch_token=${{ secrets.aws-github-workflow-dispatch-token }}" \
-            -var="cicd_statefile_s3_bucket=${{ secrets.aws-statefile-s3-bucket }}" \
-            -var="cicd_lock_dynamodb_table=${{ secrets.aws-lock-dynamodb-table }}" \
             -auto-approve
           echo "✅ Terraform destroy concluído com sucesso (${{ inputs.environment }})"
 
@@ -433,8 +255,6 @@ jobs:
           terraform plan -var-file="./envs/${{ inputs.environment }}/terraform.tfvars" \
             -var="filmbot_secret_arn=${{ secrets.aws-filmbot-secret-arn }}" \
             -var="github_workflow_dispatch_token=${{ secrets.aws-github-workflow-dispatch-token }}" \
-            -var="cicd_statefile_s3_bucket=${{ secrets.aws-statefile-s3-bucket }}" \
-            -var="cicd_lock_dynamodb_table=${{ secrets.aws-lock-dynamodb-table }}" \
             -out="${{ inputs.environment }}.plan"
           echo "✅ Terraform plan concluído com sucesso (${{ inputs.environment }})"
 

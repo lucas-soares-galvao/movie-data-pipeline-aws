@@ -13,8 +13,6 @@ resource "aws_iam_role" "lambda_function" {
       Principal = { Service = "lambda.amazonaws.com" }
     }]
   })
-
-  depends_on = [terraform_data.cicd_policies_ready]
 }
 
 # =============================================================================
@@ -62,8 +60,6 @@ resource "aws_iam_role" "lambda_cognito_email_sender" {
       Principal = { Service = "lambda.amazonaws.com" }
     }]
   })
-
-  depends_on = [terraform_data.cicd_policies_ready]
 }
 
 resource "aws_iam_role" "glue_etl_role" {
@@ -77,8 +73,6 @@ resource "aws_iam_role" "glue_etl_role" {
       Principal = { Service = "glue.amazonaws.com" }
     }]
   })
-
-  depends_on = [terraform_data.cicd_policies_ready]
 }
 
 resource "aws_iam_role_policy_attachment" "glue_etl_base" {
@@ -98,8 +92,6 @@ resource "aws_iam_role" "glue_dq_role" {
       Principal = { Service = "glue.amazonaws.com" }
     }]
   })
-
-  depends_on = [terraform_data.cicd_policies_ready]
 }
 
 resource "aws_iam_role_policy_attachment" "glue_dq_base" {
@@ -119,8 +111,6 @@ resource "aws_iam_role" "glue_agg_role" {
       Principal = { Service = "glue.amazonaws.com" }
     }]
   })
-
-  depends_on = [terraform_data.cicd_policies_ready]
 }
 
 resource "aws_iam_role_policy_attachment" "glue_agg_base" {
@@ -144,8 +134,6 @@ resource "aws_iam_role" "glue_details_role" {
       Principal = { Service = "glue.amazonaws.com" }
     }]
   })
-
-  depends_on = [terraform_data.cicd_policies_ready]
 }
 
 resource "aws_iam_role_policy_attachment" "glue_details_base" {

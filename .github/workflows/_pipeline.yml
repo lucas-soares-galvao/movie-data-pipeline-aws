@@ -170,8 +170,7 @@ jobs:
   deploy-lightsail:
     needs: [resolve-env, terraform]
     # FilmBot (Lightsail) existe só em prod — dev não provisiona mais
-    # instância, IAM user do agente, DNS nem policies dedicadas de
-    # Lightsail (ver infra/lightsail_ia.tf, infra/iam_cicd.tf). Só roda se
+    # instância, IAM user do agente nem DNS (ver infra/lightsail_ia.tf). Só roda se
     # o Terraform aplicou com sucesso (não destruiu a infra).
     if: |
       needs.resolve-env.outputs.environment == 'prod' &&

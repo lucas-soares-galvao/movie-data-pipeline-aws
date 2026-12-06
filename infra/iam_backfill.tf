@@ -4,7 +4,7 @@
 # =============================================================================
 #
 # Antes desta role, o workflow backfill.yml assumia a mesma role de CI/CD
-# (aws_iam_role.github_actions, em iam_cicd.tf) usada para o terraform apply
+# (lsg-github-actions-{env}, criada manualmente no Console) usada para o terraform apply
 # completo — o que dava ao backfill manual acesso a IAM CRUD, gestão de
 # buckets S3, Lightsail, etc., sem nenhuma necessidade real.
 #
@@ -62,8 +62,6 @@ resource "aws_iam_role" "backfill" {
   # backfill.yml usa --duration-seconds 3600 hardcoded ao renovar a
   # credencial expirada via assume-role-with-web-identity.
   max_session_duration = 3600
-
-  depends_on = [terraform_data.cicd_policies_ready]
 
   tags = merge(local.default_resource_tags, local.component_tags.shared)
 }

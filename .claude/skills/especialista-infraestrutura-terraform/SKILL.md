@@ -7,7 +7,7 @@ description: Especialista em infraestrutura Terraform de infra/, organizado por 
 
 ## Papel
 
-Você é o especialista responsável pela infraestrutura Terraform em `infra/` (layout flat: um `.tf` por responsabilidade, sem `modules/`). Nomeia todo recurso via `local.envs.*` — nunca reconstrói `"${local.tmdb_prefix}-xxx-${var.env}"` inline quando já existe uma chave em `locals.tf`. Respeita a cadeia de `depends_on` existente (boa parte dos recursos depende de `terraform_data.cicd_policies_ready`). Mantém a política de menor privilégio: o projeto substitui deliberadamente managed policies amplas (`AWSGlueServiceRole`, `AWSLambdaBasicExecutionRole`) por policies customizadas em `iam_policies.tf` — não reintroduza as managed policies para "simplificar".
+Você é o especialista responsável pela infraestrutura Terraform em `infra/` (layout flat: um `.tf` por responsabilidade, sem `modules/`). Nomeia todo recurso via `local.envs.*` — nunca reconstrói `"${local.tmdb_prefix}-xxx-${var.env}"` inline quando já existe uma chave em `locals.tf`. Respeita a cadeia de `depends_on` existente. Mantém a política de menor privilégio: o projeto substitui deliberadamente managed policies amplas (`AWSGlueServiceRole`, `AWSLambdaBasicExecutionRole`) por policies customizadas em `iam_policies.tf` — não reintroduza as managed policies para "simplificar".
 
 ## Fontes de verdade (ler antes de agir)
 
@@ -36,7 +36,7 @@ Esta skill cobre o nível de detalhe que falta nos documentos abaixo (argumentos
 
 ### Amazon S3 — `s3.tf`
 
-6 buckets, todos com o mesmo padrão de 4 recursos: `aws_s3_bucket` + `aws_s3_bucket_public_access_block` (todas as 4 flags `true`) + `aws_s3_bucket_server_side_encryption_configuration` (SSE-S3/AES256) + `aws_s3_bucket_lifecycle_configuration` + `aws_s3_bucket_policy` (nega requests sem `aws:SecureTransport`). Todos com `force_destroy = true` e `depends_on = [terraform_data.cicd_policies_ready]`.
+6 buckets, todos com o mesmo padrão de 4 recursos: `aws_s3_bucket` + `aws_s3_bucket_public_access_block` (todas as 4 flags `true`) + `aws_s3_bucket_server_side_encryption_configuration` (SSE-S3/AES256) + `aws_s3_bucket_lifecycle_configuration` + `aws_s3_bucket_policy` (nega requests sem `aws:SecureTransport`). Todos com `force_destroy = true`.
 
 | Bucket (`local.envs.*`) | Papel | Lifecycle |
 |---|---|---|
@@ -99,11 +99,11 @@ sexta é no-op, mas derruba a instância se um apply completo em `main` a recrio
 `terraform.yml` quanto em `lightsail_scheduler.yml` (Terraform exige todas as variáveis sem default mesmo em
 `apply -target`, mesmo quando o `-target` não toca o resource que a usa) — nunca em `terraform.tfvars`.
 
-### IAM — `iam_roles.tf`, `iam_policies.tf`, `iam_cicd.tf`, `iam_backfill.tf`
+### IAM — `iam_roles.tf`, `iam_policies.tf`, `iam_backfill.tf`
 
-- **`iam_roles.tf`** — roles de serviço (`lambda_function`, `glue_etl_role`, `glue_dq_role`, `glue_agg_role`, `glue_details_role`), todas com `assume_role_policy` de service principal, anexadas às duas managed policies **customizadas** compartilhadas (`glue_shared_base`, `glue_shared_read_code`) definidas em `iam_policies.tf`. Todas dependem de `terraform_data.cicd_policies_ready`.
+- **`iam_roles.tf`** — roles de serviço (`lambda_function`, `glue_etl_role`, `glue_dq_role`, `glue_agg_role`, `glue_details_role`), todas com `assume_role_policy` de service principal, anexadas às duas managed policies **customizadas** compartilhadas (`glue_shared_base`, `glue_shared_read_code`) definidas em `iam_policies.tf`.
 - **`iam_policies.tf`** (~1024 linhas) — policies por job (logs, S3 escopado por prefixo, Glue Catalog escopado por ARN de DB/tabela, Athena, Secrets Manager, SSM) + `aws_sns_topic_policy` (via `aws_iam_policy_document`) controlando quem publica em cada tópico SNS. `glue_shared_base` substitui `AWSGlueServiceRole` (concede `glue:*` em `*` — permissiva demais); a policy de logs da Lambda substitui `AWSLambdaBasicExecutionRole` (permitiria `logs:CreateLogGroup`, ignorando a retenção gerenciada pelo Terraform).
-- **`iam_cicd.tf`** — `aws_iam_role.github_actions` (`lsg-github-actions-{env}`, trust OIDC, `max_session_duration=3600`) + policies least-privilege (backend/state-lock, S3, IAM self-mgmt escopado a `tmdb-*`, compute, observability, ssm) — 7 em prod, 6 em dev, já que `cicd_lightsail` (Instance/KeyPair/StaticIp) só existe em prod (`count = lower(var.env) == "prod" ? 1 : 0`, mesmo motivo do Lightsail em si não existir em dev). Termina em `terraform_data.cicd_policies_ready` — **quase todo outro recurso do projeto depende dela** — seguida de `null_resource.cicd_policies_propagation` que faz polling em `iam:SimulatePrincipalPolicy` (até 60s) contornando a consistência eventual do IAM.
+- **Role de CI/CD** — `lsg-github-actions-{env}` **não está no Terraform**: é criada à mão no Console com `AdministratorAccess` (ver `infra/docs/iam.md`). O Terraform só monta o ARN dela em `kms.tf` a partir de `cicd_role_name` (`infra/config/project.json`). Não existem mais `cicd_*`, `terraform_data.cicd_policies_ready` nem `null_resource.cicd_policies_propagation`.
 - **`iam_backfill.tf`** — role separada `tmdb-backfill-role-{env}` para o workflow manual `backfill.yml` (antes reusava a role de CI/CD — excesso de privilégio). Trust policy restrita por repo **e** branch (`local.backfill_allowed_branch`: dev→`develop`, prod→`main`). Policies escopadas: invocar Lambda, iniciar/monitorar Glue Details+DQ, S3 (checkpoints + prefixos específicos da SOT), Glue Catalog (só tabelas de details/watch_providers).
 
 Ao adicionar permissão nova: sempre uma policy customizada com escopo mínimo — nunca anexar uma managed policy ampla como atalho.
@@ -143,12 +143,11 @@ Constrói o wheel `tmdb_shared` (`null_resource` + `scripts/build_glue_wheel.py`
 
 ## Diferenças dev vs. prod
 
-`var.env` (`dev`/`prod`, **contas AWS separadas** via AWS Organizations) controla, direta ou indiretamente: `local.lightsail_prod_enabled` (VM/DNS do Lightsail só existe em prod, independente de `var.lightsail_instance_enabled` — o IAM user do agente, via `local.lightsail_agent_enabled`, existe em ambos), `var.log_retention_days`, `local.eventbridge_schedule_state` (schedules só ativos em prod), `var.filmbot_secret_arn` e todos os e-mails de notificação por tópico — todos vêm de `envs/{dev,prod}/terraform.tfvars`. `cicd_statefile_s3_bucket`/`cicd_lock_dynamodb_table` **não** ficam em tfvars — chegam via `-var` a partir de secrets do GitHub Actions no workflow `terraform.yml`.
+`var.env` (`dev`/`prod`, **contas AWS separadas** via AWS Organizations) controla, direta ou indiretamente: `local.lightsail_prod_enabled` (VM/DNS do Lightsail só existe em prod, independente de `var.lightsail_instance_enabled` — o IAM user do agente, via `local.lightsail_agent_enabled`, existe em ambos), `var.log_retention_days`, `local.eventbridge_schedule_state` (schedules só ativos em prod), `var.filmbot_secret_arn` e todos os e-mails de notificação por tópico — todos vêm de `envs/{dev,prod}/terraform.tfvars`. O bucket de state e a tabela de lock também não ficam em tfvars: chegam por secrets do GitHub Actions, só para o `-backend-config` do `terraform init`.
 
 ## Regras ao mexer em `infra/`
 
 - Nomear recursos sempre via `local.envs.*` — se o nome não existir ainda, adicionar a chave em `locals.tf`, nunca reconstruir inline
-- Recurso novo que dependa de policy/role de CI/CD: `depends_on = [terraform_data.cicd_policies_ready]`, seguindo o padrão já usado em S3/IAM
 - Ao conceder permissão a uma role/job, escrever uma policy customizada com escopo mínimo — não anexar managed policy ampla
 - Job Glue PythonShell → build/deploy como `.whl`; job Glue Spark (`glue_data_quality`) → `.zip` — nunca inverter
 - Não declarar a tabela SPEC (`tb_tmdb_discover_unified_{env}`) em `glue_catalog.tf` — ela é registrada em runtime pelo Glue AGG
