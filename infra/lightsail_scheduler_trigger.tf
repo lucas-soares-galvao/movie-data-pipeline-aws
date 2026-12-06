@@ -55,8 +55,7 @@ resource "aws_cloudwatch_event_api_destination" "lightsail_scheduler_github" {
 }
 
 # Role de execução que a EventBridge Rule assume para invocar a API
-# Destination — nomeada com o prefixo tmdb-*, já coberto pela condição
-# iam:PassedToService da policy iam_cicd (ver infra/iam_cicd.tf).
+# Destination — nomeada com o prefixo tmdb-*.
 resource "aws_iam_role" "lightsail_scheduler_eventbridge" {
   count = local.lightsail_prod_enabled ? 1 : 0
 
@@ -73,8 +72,7 @@ resource "aws_iam_role" "lightsail_scheduler_eventbridge" {
     ]
   })
 
-  depends_on = [terraform_data.cicd_policies_ready]
-  tags       = merge(local.default_resource_tags, local.component_tags.lightsail_ia)
+  tags = merge(local.default_resource_tags, local.component_tags.lightsail_ia)
 }
 
 resource "aws_iam_role_policy" "lightsail_scheduler_invoke_api_destination" {

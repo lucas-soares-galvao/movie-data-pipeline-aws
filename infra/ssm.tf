@@ -25,8 +25,6 @@ resource "aws_ssm_parameter" "rotation_year_pointer_movie" {
   value       = "1999"
   tags        = local.component_tags.lambda_api
 
-  depends_on = [null_resource.cicd_policies_propagation]
-
   lifecycle {
     ignore_changes = [value]
   }
@@ -38,8 +36,6 @@ resource "aws_ssm_parameter" "rotation_year_pointer_tv" {
   type        = "String"
   value       = "1999"
   tags        = local.component_tags.lambda_api
-
-  depends_on = [null_resource.cicd_policies_propagation]
 
   lifecycle {
     ignore_changes = [value]

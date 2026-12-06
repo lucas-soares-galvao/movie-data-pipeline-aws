@@ -67,7 +67,7 @@ Esta skill cobre convenções e racional de documentação; não duplica o conte
   está não aparece em nenhum grep).
 - **`.github/workflow.md` tem a mesma contagem desatualizada de "6 policies"** que foi corrigida em
   `projeto-filmes-aws` nesta sessão — fora do escopo das 3 skills já auditadas, mas no mesmo raio de risco
-  (qualquer doc que cite uma contagem específica do `iam_cicd.tf` tende a ficar velho quando a 7ª policy, `cicd_ssm`,
+  (qualquer doc que cite uma contagem específica de policies de CI/CD (antigo `iam_cicd.tf`) tende a ficar velho quando a 7ª policy, `cicd_ssm`,
   ou uma futura 8ª, for adicionada). Vale revisar na próxima auditoria de documentação, não apenas as skills.
 - **As skills em `.claude/skills/` são arquivos `.md` soltos, não `.claude/skills/<nome>/SKILL.md`** — por isso
   nenhuma delas aparece na listagem de skills disponíveis que o Skill tool injeta automaticamente na conversa (só

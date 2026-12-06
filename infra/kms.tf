@@ -37,7 +37,7 @@ resource "aws_kms_key" "cognito_email_sender" {
         Sid    = "AllowCicdCreateGrantForCognito"
         Effect = "Allow"
         Principal = {
-          AWS = aws_iam_role.github_actions.arn
+          AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${local.project_config.cicd_role_name}-${var.env}"
         }
         Action   = "kms:CreateGrant"
         Resource = "*"

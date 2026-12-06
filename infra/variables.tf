@@ -396,16 +396,6 @@ variable "filmbot_new_signup_notification_email" {
 # CI/CD — Role do GitHub Actions e backend do Terraform
 # =============================================================================
 
-variable "cicd_statefile_s3_bucket" {
-  description = "Nome do bucket S3 usado como backend do Terraform (state file)"
-  type        = string
-}
-
-variable "cicd_lock_dynamodb_table" {
-  description = "Nome da tabela DynamoDB usada para lock do Terraform state"
-  type        = string
-}
-
 # =============================================================================
 # CLOUDWATCH LOGS — Retenção de Logs
 # =============================================================================

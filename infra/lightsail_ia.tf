@@ -26,10 +26,9 @@ moved {
 }
 
 resource "aws_iam_user" "lightsail_agent" {
-  count      = local.lightsail_agent_enabled ? 1 : 0
-  name       = "${local.tmdb_prefix}-filmbot-agent-${var.env}"
-  tags       = merge(local.default_resource_tags, { Component = "lightsail_ia" })
-  depends_on = [terraform_data.cicd_policies_ready]
+  count = local.lightsail_agent_enabled ? 1 : 0
+  name  = "${local.tmdb_prefix}-filmbot-agent-${var.env}"
+  tags  = merge(local.default_resource_tags, { Component = "lightsail_ia" })
 }
 
 resource "aws_iam_policy" "lightsail_agent_policy" {
@@ -171,19 +170,12 @@ resource "aws_cognito_user_pool" "filmbot" {
   count = local.lightsail_agent_enabled ? 1 : 0
   name  = "${local.tmdb_prefix}-filmbot-users-${var.env}"
 
-  # Sem isso, o Terraform pode tentar criar o pool antes da policy cicd_cognito
-  # estar de fato anexada/propagada na role de CI/CD (mesmo racional do
-  # depends_on em aws_iam_user.lightsail_agent, linha ~32 acima) — foi
-  # exatamente essa race que causou AccessDeniedException em CreateUserPool
-  # mesmo depois da policy já existir no código.
-  #
   # Sem depends_on para aws_lambda_permission.cognito_invoke_email_sender de propósito:
   # ela referencia aws_cognito_user_pool.filmbot[0].arn (source_arn), então declarar essa
   # dependência aqui formaria um ciclo. Não há necessidade real de ordem entre as duas —
   # a permissão só precisa existir no momento em que o Cognito de fato invoca a Lambda
   # (primeiro SignUp/ResendConfirmationCode/ForgotPassword real, bem depois do apply),
   # não no momento em que o lambda_config é anexado ao user pool.
-  depends_on = [terraform_data.cicd_policies_ready]
 
   # Login por e-mail, sem username separado.
   username_attributes = ["email"]
