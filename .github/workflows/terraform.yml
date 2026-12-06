@@ -202,7 +202,13 @@ jobs:
       # mesmo o grep tendo funcionado, caindo no "else" e tentando importar um
       # resource que já está no state ("Error: Resource already managed").
       # "state show" consulta um único resource diretamente, sem pipe.
+      # Pulado no destroy: o step "Terraform State Remove" tira a role do state
+      # de propósito, então a cada run de destroy ela voltaria a ser importada
+      # (e o import lê as inline policies da role, que após um destroy parcial
+      # já pode ter perdido iam:GetRolePolicy — AccessDenied). No destroy a
+      # role não é gerenciada, então não há o que adotar.
       - name: Import existing CI/CD role (one-time state adoption)
+        if: steps.read-destroy-config.outputs.destroy != 'true'
         run: |
           cd infra
           if terraform state show aws_iam_role.github_actions > /dev/null 2>&1; then
