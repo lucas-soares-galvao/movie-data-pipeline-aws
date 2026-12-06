@@ -50,11 +50,7 @@ A variável de ambiente `KMS_KEY_ARN` é definida via `os.environ.setdefault()` 
 
 ### `TestGmailHelpersReexport`
 
-`load_gmail_credentials`/`send_gmail_email` vivem em `shared_utils/gmail_helpers.py`
-(ver `test/shared_src/test_gmail_helpers.py` para os casos de borda) — `src/utils.py`
-só reexporta as duas. Aqui só confirma que a reexportação funciona (chamando por
-`src.utils`, não comparando por identidade — ver comentário no teste sobre o reload de
-`shared_utils.*` entre suites em `test/conftest.py`).
+`load_gmail_credentials`/`send_gmail_email` vivem em `shared_utils/gmail_helpers.py` (casos de borda em `test/shared_src/test_gmail_helpers.py`); `src/utils.py` só as reexporta. Aqui basta confirmar que a reexportação funciona, chamando por `src.utils` e não comparando por identidade, porque o `test/conftest.py` recarrega `shared_utils.*` entre suítes.
 
 | Teste | O que verifica |
 |---|---|
@@ -64,13 +60,10 @@ só reexporta as duas. Aqui só confirma que a reexportação funciona (chamando
 ## Como executar
 
 ```bash
-# Apenas os testes da lambda_cognito_email_sender
 pytest test/lambda_cognito_email_sender/ -v
-
-# Com cobertura
 pytest test/lambda_cognito_email_sender/ --cov=app/lambda_cognito_email_sender --cov-report=term-missing
 ```
 
 ## Cobertura mínima
 
-**100%** — definido via `--cov-fail-under=100` no workflow de CI (`.github/workflows/test.yml`). O CI falha se a cobertura ficar abaixo desse limite.
+**100%**, via `--cov-fail-under=100` no `test.yml`.

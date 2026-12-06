@@ -8,8 +8,6 @@ Este projeto é um pipeline automatizado que coleta, processa e organiza informa
 
 Toda semana, o sistema acorda sozinho, vai até uma fonte pública de dados de filmes e séries, coleta as informações mais recentes, as organiza em camadas de dados cada vez mais refinadas, valida a qualidade dos dados e, ao final, deixa tudo pronto para o aplicativo de recomendações consultar.
 
-Além dos dados de descoberta de novos títulos, o sistema também coleta semanalmente quais filmes estão atualmente em cartaz nos cinemas, enriquecendo o catálogo com as datas de janela teatral.
-
 O usuário final interage apenas com o aplicativo: digita o que gosta ("filmes de terror dos anos 90", "séries de comédia na Netflix") e recebe recomendações personalizadas com pôster, sinopse, avaliação e onde assistir.
 
 ---
@@ -57,19 +55,19 @@ Recebe os dados brutos coletados e os organiza em um formato estruturado e efici
 Verifica se os dados estão corretos antes de avançar no pipeline. Checa se há registros duplicados, se os campos obrigatórios estão preenchidos, se as notas estão dentro do intervalo válido, entre outras regras. Se algo estiver errado, envia uma notificação por e-mail.
 
 ### Enriquecedor (Glue Details)
-Busca informações complementares para cada filme e série: duração dos filmes, número de temporadas e episódios das séries, e as plataformas de streaming onde estão disponíveis no Brasil. Também traduz títulos e sinopses do inglês para o português. Ao terminar, aciona o unificador.
+Busca informações complementares para cada filme e série: duração, elenco, temporadas e episódios, e as plataformas de streaming do Brasil. Também traduz sinopses, taglines e keywords para o português.
 
 ### Unificador (Glue AGG)
-Junta tudo — filmes e séries, com todos os seus detalhes — em uma única tabela final. Enriquece cada filme com a informação de se está atualmente em cartaz nos cinemas (`in_theaters`) e, quando aplicável, as datas de início e fim da janela teatral. Essa tabela é a fonte de dados do aplicativo de recomendações.
+Roda em agendamento próprio (fins de semana) e junta filmes e séries, com todos os seus detalhes e o status de "em cartaz" nos cinemas, numa única tabela final. Essa tabela é a fonte de dados do aplicativo de recomendações.
 
 ### Aplicativo de recomendações (FilmBot — Lightsail)
-Interface web onde o usuário digita o que quer assistir em linguagem natural. Um agente de IA interpreta o pedido, consulta a base de dados e retorna recomendações personalizadas com pôster, sinopse, avaliação, duração e onde assistir. Servido via HTTPS com certificado automático (Caddy + Let's Encrypt). O acesso é protegido por senha configurável, evitando uso não autorizado da API de IA e das consultas ao Athena.
+Interface web onde o usuário digita o que quer assistir em linguagem natural. Um agente de IA interpreta o pedido, consulta a base e retorna recomendações com pôster, sinopse, avaliação e onde assistir. O acesso é multiusuário (cadastro com aprovação manual de um admin, via Cognito), evitando uso não autorizado da API de IA e das consultas ao Athena. Servido via HTTPS (Caddy + Let's Encrypt).
 
 ### Agendador do FilmBot (`lightsail_scheduler.yml`)
-Liga e desliga a instância Lightsail onde o FilmBot roda (só existe em prod) — via `terraform apply`/`destroy -target`, não stop/start (o Lightsail cobra a mesma tarifa do bundle em ambos os estados; só destruir a instância reduz custo de verdade). Liga só aos sábados e domingos às 08:00 BRT e desliga todo dia às 00:00 BRT (o FilmBot só é usado nos fins de semana; de segunda a sexta o desligar é no-op e serve de rede de segurança). O disparo vem de duas regras EventBridge que chamam `workflow_dispatch` pela API do GitHub, e o workflow também aceita disparo manual. O IP estático nunca é destruído, então o DNS não precisa ser reconfigurado a cada ciclo.
+O FilmBot só é usado nos fins de semana, então a instância Lightsail (só em prod) é destruída e recriada por horário — o Lightsail cobra o bundle igual com a instância parada. Mecânica e custo em [`.github/workflow.md`](.github/workflow.md) e [`infra/docs/recursos.md`](infra/docs/recursos.md).
 
 ### Backfill histórico manual
-Backfill manual sob demanda via workflow `backfill.yml` (`workflow_dispatch`), que roda os scripts em `scripts/` para reprocessar um grupo específico de tabelas (discover, referências, detalhes/providers, data quality ou tradução). O ambiente (dev/prod) é resolvido automaticamente pelo branch selecionado ao disparar o workflow. Veja [`scripts/scripts.md`](scripts/scripts.md) para detalhes.
+Reprocessa dados históricos sob demanda pelo workflow `backfill.yml`, com os scripts de `scripts/`. Veja [`scripts/scripts.md`](scripts/scripts.md).
 
 ---
 
@@ -91,7 +89,7 @@ Qualquer alteração no código passa por um processo automatizado de validaçã
 | `develop` | Testes (mesmo gate, não bloqueia o deploy) + Terraform apply no ambiente `dev` → PR automático para `main` |
 | `main` | Testes (mesmo gate, não bloqueia o deploy) + Terraform apply no ambiente `prod` → deploy do FilmBot no Lightsail |
 
-O pipeline é orquestrado por 7 workflows em `.github/workflows/`. Consulte [`.github/workflow.md`](.github/workflow.md) para a documentação completa.
+O pipeline é orquestrado pelos workflows de `.github/workflows/`. Consulte [`.github/workflow.md`](.github/workflow.md) para a documentação completa.
 
 ---
 
@@ -104,36 +102,16 @@ O pipeline é orquestrado por 7 workflows em `.github/workflows/`. Consulte [`.g
 - **AWS CLI v2** — para autenticação local com a AWS (só necessário se for executar o pipeline)
 - **Git** — controle de versão
 
-### Instalação local (apenas testes)
+### Instalação local e testes
 
 ```bash
-# Clone o repositório
-git clone <url-do-repositório>
-cd movie-data-pipeline-aws
-
-# Crie um ambiente virtual e instale as dependências de teste
 python -m venv .venv
-source .venv/bin/activate        # Linux/Mac
-.venv\Scripts\activate           # Windows
-
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install pytest pytest-cov ruff mypy bandit
 for req in app/*/requirements.txt test/*/requirements_tests.txt; do pip install -r "$req"; done
 ```
 
-### Rodando os testes
-
-```bash
-# Todos os testes com cobertura (gate de 100%)
-pytest --cov=app --cov=scripts --cov-report=term-missing --cov-fail-under=100
-
-# Testes de um módulo específico
-pytest test/lambda_api/ -v
-
-# Lint
-ruff check app/ test/
-```
-
-> **Nota:** O pipeline em si roda na AWS e é acionado automaticamente pelo EventBridge. Para executá-lo, é necessário ter credenciais AWS configuradas e a infraestrutura provisionada via Terraform.
+Os comandos de teste (gate de 100% de cobertura), lint e type check estão em [`CLAUDE.md`](CLAUDE.md). O pipeline em si roda na AWS; executá-lo exige credenciais configuradas e a infraestrutura provisionada via Terraform.
 
 ---
 
@@ -160,7 +138,7 @@ Se você quer entender o projeto do zero, siga esta ordem — ela acompanha o fl
 | Infraestrutura como código | Terraform `>= 1.5.0` |
 | CI/CD | GitHub Actions |
 | Processamento de dados | AWS Glue (PySpark), AWS Lambda |
-| Agendamento | AWS EventBridge (pipeline de dados), GitHub Actions `schedule` + `terraform -target` (ciclo de vida do Lightsail) |
+| Agendamento | AWS EventBridge (pipeline de dados e disparo do ciclo de vida do Lightsail via `workflow_dispatch` + `terraform -target`) |
 | Armazenamento | AWS S3 (arquitetura medalhão — 4 camadas: SOR → SOT → SPEC → DQ), AWS Glue Catalog (catálogo de metadados), AWS Athena (consultas SQL sobre o S3) |
 | Observabilidade | AWS CloudWatch, AWS SNS, AWS SQS (dead-letter queue) |
 | Interface web | Streamlit (hospedado no AWS Lightsail, HTTPS via Caddy) |
