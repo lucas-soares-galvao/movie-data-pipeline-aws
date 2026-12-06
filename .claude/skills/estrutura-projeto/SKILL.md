@@ -283,7 +283,7 @@ Chamado por `_pipeline.yml` apenas em branches `feature/*`. Roda em `ubuntu-late
 11. **Checkov** — security/compliance scan (informativo)
 12. Injeta o e-mail de notificação (`notification-email`) no `.tfvars`
 13. **Bootstrap das IAM policies do CI/CD** (se não for destroy) — `terraform apply -target` nas policies/attachments (7 em prod, 6 em dev — `cicd_lightsail` só existe em prod), depois faz polling em `aws iam list-attached-role-policies` (a cada 5s, timeout 60s) até confirmar que todas estão attachadas
-14. Se `destroy_config[env] == true` → `terraform destroy`
+14. Se `destroy_config[env] == true` → `terraform state rm` da role e das policies/attachments do CI/CD (para o destroy não apagar a role que o executa) e depois `terraform destroy`
 15. Se não → `terraform plan -out=<env>.plan` → Infracost (setup, breakdown no Job Summary, comentário no PR se o evento for `pull_request`) → `terraform apply <env>.plan`
 
 **Isolamento entre ambientes:** buckets S3 de state separados por ambiente (sem workspaces Terraform).
