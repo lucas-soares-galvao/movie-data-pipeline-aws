@@ -14,25 +14,13 @@ O Cognito continua gerando e controlando o código internamente (mesma expiraç�
 
 1. O Cognito gera o código de verificação e o criptografa com a chave KMS configurada em `lambda_config.kms_key_id` (`aws_kms_key.cognito_email_sender`, `infra/kms.tf`), usando o [AWS Encryption SDK](https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/introduction.html).
 2. O Cognito invoca esta Lambda com um evento contendo `triggerSource`, `request.code` (string base64 do código criptografado) e `request.userAttributes` (inclui `email`).
-3. `main.lambda_handler` descriptografa o código via `decrypt_code()` (KMS keyring + AWS Encryption SDK) quando `request.code` está presente. O cliente KMS é criado com `connect_timeout`/`read_timeout`/`retries` explícitos (via `botocore.config.Config`) — sem isso, uma chamada sem resposta poderia pendurar a Lambda até o limite de execução.
-4. `build_email_content()` decide o assunto/corpo do e-mail a partir do `triggerSource`:
-   - `CustomEmailSender_SignUp` e `CustomEmailSender_ResendCode` — mesmo texto de confirmação de cadastro que antes vivia em `verification_message_template` (`infra/lightsail_ia.tf`).
-   - `CustomEmailSender_ForgotPassword` — texto de recuperação de senha.
-   - Qualquer outro `triggerSource` (`Authentication`, `UpdateUserAttribute`, `VerifyUserAttribute`, `AdminCreateUser`, `AccountTakeOverNotification`) — nenhum desses corresponde a um fluxo usado pelo FilmBot hoje (sem MFA por e-mail, sem alteração de e-mail própria, sem `AdminCreateUser`, sem detecção de risco configurada). `build_email_content` retorna `None` e o handler só loga, sem enviar nada — para não quebrar caso o Cognito dispare um desses eventos por engano ou numa configuração futura.
-5. `send_gmail_email()` (de `shared_utils.gmail_helpers`, reexportada por `src/utils.py`) monta e envia o e-mail via `smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=10)`, autenticando com a mesma conta Gmail (`gmail_sender_email`/`gmail_app_password` no Secrets Manager) já usada pelas notificações do admin em `lightsail_ia`. O `timeout` explícito evita que uma conexão que aceita o TCP mas trava no handshake fique presa até o limite da Lambda (o `smtplib` não tem timeout default).
-
-### Credenciais/envio de Gmail são compartilhados com `lightsail_ia`
-
-`load_gmail_credentials`/`send_gmail_email` vivem em `shared_utils/gmail_helpers.py`
-(`app/shared_src`, ver `shared_src.md`) — usadas tanto por esta Lambda quanto pelas
-notificações do admin em `app/lightsail_ia/src/infrastructure.py`. `infra/lambda_cognito_email_sender.tf`
-passa `--shared` para `build_lambda_package.py`, que copia `shared_utils` para dentro
-do zip (mesmo mecanismo de `lambda_api.tf`); `src/utils.py` só reexporta as duas
-funções para quem importa deste módulo.
+3. `main.lambda_handler` descriptografa o código via `decrypt_code()` (KMS keyring + AWS Encryption SDK) quando `request.code` está presente.
+4. `build_email_content()` escolhe assunto/corpo pelo `triggerSource`: `SignUp`/`ResendCode` (confirmação de cadastro) e `ForgotPassword` (recuperação de senha). Qualquer outro `triggerSource` (`Authentication`, `AdminCreateUser`, `AccountTakeOverNotification`…) não corresponde a fluxo usado pelo FilmBot: retorna `None` e o handler só loga, sem enviar.
+5. `send_gmail_email()` (de `shared_utils.gmail_helpers`, ver [`shared_src.md`](../shared_src/shared_src.md)) envia pela mesma conta Gmail das notificações do admin em `lightsail_ia`. `infra/lambda_cognito_email_sender.tf` passa `--shared` ao `build_lambda_package.py` para copiar `shared_utils` para o zip.
 
 ### Tratamento de erros
 
-Nenhuma exceção de envio propaga para o Cognito — `send_gmail_email` captura qualquer falha (credencial errada, Gmail fora do ar) e retorna `False`, só logando o erro. O Cognito não espera nenhum retorno específico deste trigger (ver [doc oficial](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-custom-email-sender.html)) — lançar aqui só faria a invocação da Lambda aparecer como erro no CloudWatch, sem nenhum benefício para o usuário (o Cognito já processou o código internamente antes de chamar este trigger).
+Nenhuma exceção de envio propaga para o Cognito: `send_gmail_email` captura qualquer falha (credencial errada, Gmail fora do ar), retorna `False` e só loga. O Cognito não espera retorno específico deste trigger ([doc oficial](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-lambda-custom-email-sender.html)), e ele já processou o código antes de chamá-lo — lançar só geraria erro no CloudWatch, sem benefício para o usuário.
 
 ## Entradas e saídas
 
@@ -47,10 +35,10 @@ Nenhuma exceção de envio propaga para o Cognito — `send_gmail_email` captura
 
 | Função | Responsabilidade |
 |---|---|
-| `decrypt_code(...)` | Descriptografa `request.code` via AWS Encryption SDK + KMS keyring |
-| `build_email_content(...)` | Decide assunto/corpo do e-mail a partir do `triggerSource`, ou `None` se não tratado |
-| `load_gmail_credentials()` | Reexportada de `shared_utils.gmail_helpers` — busca remetente/senha de app do Gmail (Secrets Manager, com fallback de env vars para dev local) |
-| `send_gmail_email(...)` | Reexportada de `shared_utils.gmail_helpers` — monta e envia o e-mail via `smtplib.SMTP_SSL` (com `timeout` explícito) |
+| `decrypt_code(...)` | Descriptografa `request.code` via AWS Encryption SDK + KMS keyring (cliente KMS com timeouts e retries explícitos) |
+| `build_email_content(...)` | Assunto/corpo do e-mail a partir do `triggerSource`, ou `None` se não tratado |
+
+`load_gmail_credentials`/`send_gmail_email` são reexportadas de `shared_utils.gmail_helpers`.
 
 ## Tecnologias
 
@@ -61,16 +49,4 @@ Nenhuma exceção de envio propaga para o Cognito — `send_gmail_email` captura
 
 ### Build cross-platform (arm64)
 
-O extra `[MPL]` do `aws-encryption-sdk` traz `aws-cryptographic-material-providers`, que depende
-transitivamente de `cryptography` — pacote com binário nativo compilado em Rust
-(`cryptography/hazmat/bindings/_rust.abi3.so`). Como o build roda em runner GitHub Actions x86_64
-(`ubuntu-latest`) mas a Lambda é `architectures = ["arm64"]` (`infra/lambda_cognito_email_sender.tf`),
-o `pip install` em `infra/scripts/build_lambda_package.py` precisa forçar a resolução da wheel para a
-arquitetura de destino — senão o pip resolve a wheel nativa do host (x86_64) e o runtime falha com
-`Runtime.ImportModuleError: ... _rust.abi3.so: cannot open shared object file`.
-
-Por isso o build desta Lambda (tanto no step do `.github/workflows/terraform.yml` quanto no
-`local-exec` de `infra/lambda_cognito_email_sender.tf`) passa
-`--platform manylinux2014_aarch64 --python-version 3.11 --only-binary=:all:`. Não usar
-`manylinux_2_28_aarch64`: o runtime `python3.11` do Lambda roda sobre Amazon Linux 2 (glibc 2.26),
-incompatível com o glibc ≥ 2.28 que essa tag exige.
+O `aws-encryption-sdk[MPL]` depende de `cryptography`, que traz um binário nativo (Rust). O build roda em runner x86_64, mas a Lambda é `arm64`: sem forçar a wheel da arquitetura de destino, o pip resolve a do host e o runtime falha com `Runtime.ImportModuleError: ... _rust.abi3.so`. Por isso o build (no `terraform.yml` e no `local-exec` de `infra/lambda_cognito_email_sender.tf`) passa `--platform manylinux2014_aarch64 --python-version 3.11 --only-binary=:all:`. **Não** usar `manylinux_2_28_aarch64`: o runtime `python3.11` do Lambda roda sobre Amazon Linux 2 (glibc 2.26), incompatível com o glibc ≥ 2.28 dessa tag.
